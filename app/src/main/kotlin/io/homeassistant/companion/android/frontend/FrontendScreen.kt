@@ -28,8 +28,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -283,7 +281,7 @@ internal fun FrontendScreenContent(
 
     FrontendScreenEffects(
         webView = webView,
-        url = viewState.url,
+        loadRequest = viewState.loadRequest,
         getWebViewClient = getWebViewClient,
         prepareUrlLoad = prepareUrlLoad,
         frontendJsCallback = frontendJsCallback,
@@ -379,7 +377,7 @@ private fun FrontendScreenHandlers(
 @Composable
 private fun FrontendScreenEffects(
     webView: WebView?,
-    url: String,
+    loadRequest: LoadRequest,
     getWebViewClient: suspend () -> WebViewClient,
     prepareUrlLoad: suspend (String) -> Unit,
     frontendJsCallback: FrontendJsCallback,
@@ -416,7 +414,7 @@ private fun FrontendScreenEffects(
 
     WebViewEffects(
         webView = webView,
-        url = url,
+        loadRequest = loadRequest,
         getWebViewClient = getWebViewClient,
         prepareUrlLoad = prepareUrlLoad,
         frontendJsCallback = frontendJsCallback,
@@ -657,7 +655,6 @@ private fun SafeHAWebView(
                 nightModeTheme = nightModeTheme,
                 modifier = Modifier
                     .weight(1f)
-                    .then(if (serverHandleInsets) Modifier.imePadding() else Modifier)
                     .background(Color.Transparent),
                 configure = {
                     configureForFrontend(
@@ -739,7 +736,7 @@ private fun WebView.configureForFrontend(
 @Composable
 private fun WebViewEffects(
     webView: WebView?,
-    url: String,
+    loadRequest: LoadRequest,
     getWebViewClient: suspend () -> WebViewClient,
     prepareUrlLoad: suspend (String) -> Unit,
     frontendJsCallback: FrontendJsCallback,
@@ -748,7 +745,7 @@ private fun WebViewEffects(
 ) {
     if (webView != null && webViewSettings != null) {
         val currentWebViewSettings by rememberUpdatedState(webViewSettings)
-        LaunchedEffect(webView, url) {
+        LaunchedEffect(webView, loadRequest) {
             val webViewClient = getWebViewClient()
             webView.webViewClient = webViewClient
             // Every listener must be registered before loadUrl to avoid a native crash.
@@ -757,11 +754,11 @@ private fun WebViewEffects(
             frontendJsCallback.attachToWebView(webView)
             // Must run after the WebViewClient is set and before loadUrl, see
             // FrontendViewModel.prepareUrlLoad.
-            prepareUrlLoad(url)
+            prepareUrlLoad(loadRequest.url)
             // Current value, not the one captured at launch: it can change while prepareUrlLoad suspends.
             webView.applyFrontendSettings(currentWebViewSettings)
-            Timber.v("Load url ${sensitive(url)}")
-            webView.loadUrl(url)
+            Timber.v("Load url ${sensitive(loadRequest.url)}")
+            webView.loadUrl(loadRequest.url)
         }
         DisposableEffect(webView) {
             onDispose {
@@ -867,14 +864,12 @@ private fun ReportSafeAreaInsetsEffect(
     onSafeAreaInsetsChanged: (SafeAreaInsets) -> Unit,
 ) {
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-    val imeInsets = WindowInsets.ime
     val density = LocalDensity.current
     val displayMetrics = LocalResources.current.displayMetrics
     val layoutDirection = LocalLayoutDirection.current
 
     val top = if (serverHandleTopInsets) pxToDp(insets.getTop(density).toFloat(), displayMetrics) else 0f
-    val bottomPx = (insets.getBottom(density) - imeInsets.getBottom(density)).coerceAtLeast(0)
-    val bottom = pxToDp(bottomPx.toFloat(), displayMetrics)
+    val bottom = pxToDp(insets.getBottom(density).toFloat(), displayMetrics)
     val left = pxToDp(insets.getLeft(density, layoutDirection).toFloat(), displayMetrics)
     val right = pxToDp(insets.getRight(density, layoutDirection).toFloat(), displayMetrics)
 
@@ -987,7 +982,7 @@ private fun FrontendScreenLoadingPreview() {
         FrontendScreenContent(
             viewState = FrontendViewState.Loading(
                 serverId = 1,
-                url = "https://example.com",
+                loadRequest = LoadRequest.Frontend("https://example.com"),
             ),
             getWebViewClient = { WebViewClient() },
             webChromeClient = WebChromeClient(),
@@ -1014,7 +1009,7 @@ private fun FrontendScreenErrorPreview() {
         FrontendScreenContent(
             viewState = FrontendViewState.Error(
                 serverId = 1,
-                url = "https://example.com",
+                loadRequest = LoadRequest.Frontend("https://example.com"),
                 error = FrontendConnectionError.Unreachable(
                     message = commonR.string.webview_error_HOST_LOOKUP,
                     errorDetails = "Connection timed out",
